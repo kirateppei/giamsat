@@ -1,0 +1,73 @@
+name: Build Windows installer
+
+on:
+  push:
+    branches: [main, "claude/**"]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cài thư viện
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: Lấy số phiên bản
+        id: ver
+        shell: bash
+        run: echo "version=$(python -c 'import re;print(re.search(r"__version__ = \"(.+?)\"", open("app/__init__.py", encoding="utf-8").read()).group(1))')" >> "$GITHUB_OUTPUT"
+
+      - name: Đóng gói bằng PyInstaller
+        run: >
+          pyinstaller --noconfirm --windowed --name GiamSatTapo
+          --icon assets/icon.ico --add-data "assets;assets"
+          --collect-data imageio_ffmpeg --collect-submodules keyring
+          --exclude-module PySide6.QtQml --exclude-module PySide6.QtQuick --exclude-module PySide6.QtPdf --exclude-module PySide6.QtNetwork --exclude-module tkinter
+          main.py
+
+      - name: Kiểm tra bản build khởi động được
+        shell: pwsh
+        run: |
+          $env:QT_QPA_PLATFORM = "offscreen"
+          $p = Start-Process dist\GiamSatTapo\GiamSatTapo.exe -PassThru
+          Start-Sleep -Seconds 15
+          if ($p.HasExited) { Write-Error "Ứng dụng thoát ngay sau khi mở (mã $($p.ExitCode))"; Get-Content "$env:APPDATA\GiamSatTapo\giamsat.log" -ErrorAction SilentlyContinue; exit 1 }
+          Stop-Process -Id $p.Id -Force
+
+      - name: Cài Inno Setup (nếu chưa có)
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+
+      - name: Tạo setup.exe
+        shell: pwsh
+        run: '& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DAppVersion=${{ steps.ver.outputs.version }} installer\GiamSatTapo.iss'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GiamSatTapo-Setup
+          path: dist/GiamSatTapo-Setup-*.exe
+
+      - name: Đăng lên Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('build-{0}', github.run_number) }}
+          name: ${{ startsWith(github.ref, 'refs/tags/') && format('Giám sát Tapo {0}', github.ref_name) || format('Giám sát Tapo {0} (bản build {1})', steps.ver.outputs.version, github.run_number) }}
+          target_commitish: ${{ github.sha }}
+          prerelease: ${{ !startsWith(github.ref, 'refs/tags/') }}
+          files: dist/GiamSatTapo-Setup-*.exe
+          body: |
+            Tải **GiamSatTapo-Setup-${{ steps.ver.outputs.version }}.exe** bên dưới, mở lên và bấm Tiếp theo để cài.
+            Nếu Windows hiện "Windows protected your PC", bấm **More info → Run anyway** (phần mềm chưa được ký số).

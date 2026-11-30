@@ -1,12 +1,18 @@
 """Chạy phần mềm: python main.py"""
 import logging
 import sys
+from pathlib import Path
 
 import app  # noqa: F401  (đặt biến môi trường cho OpenCV trước khi import cv2)
 from app.config import Store, data_dir
 from app.main_window import MainWindow
-from PySide6.QtGui import QColor, QPalette
+from PySide6.QtGui import QColor, QIcon, QPalette
 from PySide6.QtWidgets import QApplication
+
+
+def resource(rel: str) -> str:
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+    return str(base / rel)
 
 
 def dark_palette() -> QPalette:
@@ -40,6 +46,14 @@ def main() -> int:
     qapp.setApplicationName("Giám sát Tapo")
     qapp.setStyle("Fusion")
     qapp.setPalette(dark_palette())
+    qapp.setWindowIcon(QIcon(resource("assets/icon.ico")))
+    if sys.platform == "win32":
+        # Để thanh taskbar hiện đúng icon của phần mềm thay vì icon Python
+        try:
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("GiamSatTapo.App")
+        except Exception:
+            pass
     win = MainWindow(Store())
     win.show()
     return qapp.exec()

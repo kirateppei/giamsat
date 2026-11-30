@@ -33,7 +33,21 @@ không đi qua cloud.
 
 ## Cài đặt và chạy
 
-### Cách 1: chạy từ mã nguồn (Windows)
+### Cách 1 (dễ nhất): tải bộ cài setup.exe
+
+1. Vào trang [Releases](https://github.com/kirateppei/giamsat/releases) của dự án, tải tệp
+   **`GiamSatTapo-Setup-x.y.z.exe`** ở bản mới nhất.
+2. Mở tệp vừa tải. Nếu Windows hiện *“Windows protected your PC”*, bấm **More info → Run anyway**
+   (do phần mềm chưa được ký số, không phải virus).
+3. Bấm **Tiếp theo** cho tới khi xong. Có thể chọn tạo biểu tượng ngoài Desktop và *Tự chạy khi khởi động Windows*.
+
+Gỡ cài đặt: *Settings → Apps* hoặc mục **Gỡ cài đặt Giám sát Tapo** trong Start Menu.
+Danh sách camera và bản ghi vẫn được giữ lại sau khi gỡ.
+
+Bộ cài được GitHub Actions tự tạo mỗi khi đẩy mã mới (xem `.github/workflows/build-windows.yml`).
+Muốn ra bản chính thức: sửa `__version__` trong `app/__init__.py`, rồi tạo tag `v1.0.1` và đẩy tag lên.
+
+### Cách 2: chạy từ mã nguồn (Windows)
 
 1. Cài **Python 3.10 trở lên** từ <https://www.python.org/downloads/> (nhớ tích *Add python.exe to PATH*).
 2. Tải mã nguồn về, nhấp đúp **`run.bat`**. Lần đầu sẽ tự cài thư viện (mất vài phút), các lần sau mở ngay.
@@ -48,10 +62,10 @@ pip install -r requirements.txt
 python main.py
 ```
 
-### Cách 2: đóng gói thành file .exe
+### Cách 3: tự tạo setup.exe trên máy mình
 
-Nhấp đúp **`build.bat`**. Khi xong, toàn bộ phần mềm nằm trong thư mục `dist\GiamSatTapo\`
-(chép thư mục này sang máy khác là chạy được, không cần cài Python).
+Cài [Inno Setup 6](https://jrsoftware.org/isdl.php), sau đó nhấp đúp **`build.bat`**.
+Bộ cài `GiamSatTapo-Setup-x.y.z.exe` sẽ nằm trong thư mục `dist\`.
 
 ## Sử dụng
 
@@ -77,6 +91,8 @@ Cấu hình và nhật ký nằm trong `%APPDATA%\GiamSatTapo\`.
 
 ```
 main.py              Điểm khởi chạy, giao diện tối
+installer/           Script Inno Setup tạo setup.exe (giao diện tiếng Việt)
+assets/              Biểu tượng phần mềm
 app/config.py        Lưu danh sách camera, cài đặt, mật khẩu (keyring)
 app/stream.py        Thread đọc hình RTSP (OpenCV), tự kết nối lại, phát hiện chuyển động
 app/recorder.py      Ghi hình bằng ffmpeg (chia đoạn, MP4 phân mảnh), dọn bản ghi cũ
