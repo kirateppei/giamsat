@@ -1,32 +1,34 @@
 // Bảng theo dõi xử lý (trang Sự cố) - dùng chung cho giao diện máy tính / điện thoại (sửa được) và trang GitHub (chỉ xem).
 // Cần sẵn: esc(), stUrl(), toast() (nếu sửa được). Gọi: boardHtml(B, {edit:true|false}).
 const BX_BLOCKS = [["moi_ps","MỚI PHÁT SINH — ƯU TIÊN CAO NHẤT","#7d1f2a"],["moi","DẤU HIỆU MỚI CẦN XÁC MINH","#a83a3f"],["chua","CHƯA KHẮC PHỤC HOẶC CHƯA ĐỦ CĂN CỨ ĐÓNG VIỆC","#b4602a"],["phuc_hoi","ĐÃ PHỤC HỒI TRÊN APP – ĐANG THEO DÕI","#257a50"],["da_xu_ly","ĐÃ XỬ LÝ – KHÔNG BÁO LẠI TRONG THỜI GIAN THEO DÕI","#4a5a70"]];
-const bxTime = s => !s ? "" : (s = String(s), s.length <= 10) ? `${s.slice(8,10)}/${s.slice(5,7)}` : `${s.slice(11,16)} ${s.slice(8,10)}/${s.slice(5,7)}`;
+// esc() của trang chứa có thể chỉ nhận chuỗi: bọc lại để số / null không làm lỗi
+const bxE = v => esc(v == null ? "" : String(v));
+const bxTime = s => !s ? "" : (s = String(s).replace(/[^0-9T: .+-]/g, ""), s.length <= 10) ? `${s.slice(8,10)}/${s.slice(5,7)}` : `${s.slice(11,16)} ${s.slice(8,10)}/${s.slice(5,7)}`;
 const bxHan = h => (h = h||"", h==="Giao ngay trong ngày" || h==="Ưu tiên trong ngày" ? "bx-h0" : h==="Trong ngày" ? "bx-h1" : h==="24–48 giờ" ? "bx-h2" : "bx-h3");
 let BX = null, BX_EDIT = false;
 // ngoài giờ lấy số liệu: bảng dùng số cuối giờ nắng (B.so_lieu_luc), ghi rõ giờ
 const bxMoc = B => (B.so_sanh&&B.so_sanh.luc ? `Đối chiếu lượt rà ${bxTime(B.so_sanh.luc)} và ${B.so_lieu_luc?`số liệu lúc ${bxTime(B.so_lieu_luc)}`:`hiện tại ${bxTime(B.luc)}`}` : `${B.so_lieu_luc?`Số liệu lúc ${bxTime(B.so_lieu_luc)}`:`Cập nhật ${bxTime(B.luc)}`}`) + (B.so_lieu_luc?' (ngoài giờ lấy số liệu, inverter ngủ)':'');
-const bxDelta = m => (m.them||m.bot) ? ` (${[m.them?'+'+esc(m.them)+' mới':'', m.bot?'−'+esc(m.bot)+' có lại':''].filter(Boolean).join(', ')})` : '';
+const bxDelta = m => (m.them||m.bot) ? ` (${[m.them?'+'+bxE(m.them)+' mới':'', m.bot?'−'+bxE(m.bot)+' có lại':''].filter(Boolean).join(', ')})` : '';
 const bxQuick = B => (B.dem_nhanh||[]).map(q=>`${q.hang} toàn tài khoản (đếm nhanh ${(q.luc||'').slice(11,16)}): ${q.chay} đang chạy | ${q.cho} chờ | ${q.ngoai_tuyen} ngoại tuyến${q.loi?` | ${q.loi} lỗi`:''} / ${q.tong} nhà máy - chỉ đếm, không theo dõi chi tiết`);
 const bxRead = B => (B.luot_doc||[]).map(r=>`${r.hang} đọc ${r.doc===r.tong?'đủ ':''}${r.doc}/${r.tong} trạm${r.den?` lúc ${r.tu&&r.tu!==r.den?r.tu+'–':''}${r.den}`:''}${(r.thieu||[]).length?` (thiếu: ${r.thieu.slice(0,4).join(', ')}${r.thieu.length>4?' …':''})`:''}`);
 function boardSummary(B){
   const t = B.tom_tat||{}, c = B.so_sanh||{};
-  return `<div class="bx-sum"><b>${esc(t.binh_thuong??0)} bình thường</b><span>|</span><b>${esc(t.loi??0)} cảnh báo</b><span>|</span><b>${esc(t.mat_ket_noi??0)} ngoại tuyến</b>${t.chua_co_so_lieu?`<span>|</span><b>${esc(t.chua_co_so_lieu)} chưa có số liệu</b>`:''}<span class="bx-tot">= ${esc(t.tram??0)} trạm</span></div>
-    <div class="bx-cmp">Inverter: <b>${esc(t.inv_chay??0)}</b> đang chạy · <b>${esc(t.inv_cho??0)}</b> đang chờ (0 kW) · <b>${esc(t.inv_ngoai_tuyen??0)}</b> ngoại tuyến (có SN) · <b>${esc(t.canh_bao_nang??0)}</b> bản ghi cảnh báo nặng hiện hoạt - không đồng nghĩa ${esc(t.canh_bao_nang??0)} thiết bị hỏng</div>
-    ${(c.chi_so||[]).length?`<div class="bx-arrow">${c.chi_so.map(m=>`<span class="${m.nay>m.truoc||(m.nay===m.truoc&&m.them)?'up':m.nay<m.truoc?'down':''}">${esc(m.ten)}: ${esc(m.truoc)} → ${esc(m.nay)}${bxDelta(m)}</span>`).join('<i>|</i>')}</div>`:''}
-    <div class="bx-cmp">${c.luc ? `So với lượt rà ${bxTime(c.luc)}: <span class="bx-c bx-cm">${esc(c.moi??0)} mới</span><span class="bx-c bx-cp">${esc(c.phuc_hoi??0)} đã phục hồi</span><span class="bx-c bx-ct">${esc(c.tai_dien??0)} tái diễn</span>` : 'Chưa có lượt rà trước để so sánh (phần mềm tự chốt 09:10 và 16:10 hằng ngày).'}</div>`;
+  return `<div class="bx-sum"><b>${bxE(t.binh_thuong??0)} bình thường</b><span>|</span><b>${bxE(t.loi??0)} cảnh báo</b><span>|</span><b>${bxE(t.mat_ket_noi??0)} ngoại tuyến</b>${t.chua_co_so_lieu?`<span>|</span><b>${bxE(t.chua_co_so_lieu)} chưa có số liệu</b>`:''}<span class="bx-tot">= ${bxE(t.tram??0)} trạm</span></div>
+    <div class="bx-cmp">Inverter: <b>${bxE(t.inv_chay??0)}</b> đang chạy · <b>${bxE(t.inv_cho??0)}</b> đang chờ (0 kW) · <b>${bxE(t.inv_ngoai_tuyen??0)}</b> ngoại tuyến (có SN) · <b>${bxE(t.canh_bao_nang??0)}</b> bản ghi cảnh báo nặng hiện hoạt - không đồng nghĩa ${bxE(t.canh_bao_nang??0)} thiết bị hỏng</div>
+    ${(c.chi_so||[]).length?`<div class="bx-arrow">${c.chi_so.map(m=>`<span class="${m.nay>m.truoc||(m.nay===m.truoc&&m.them)?'up':m.nay<m.truoc?'down':''}">${bxE(m.ten)}: ${bxE(m.truoc)} → ${bxE(m.nay)}${bxDelta(m)}</span>`).join('<i>|</i>')}</div>`:''}
+    <div class="bx-cmp">${c.luc ? `So với lượt rà ${bxTime(c.luc)}: <span class="bx-c bx-cm">${bxE(c.moi??0)} mới</span><span class="bx-c bx-cp">${bxE(c.phuc_hoi??0)} đã phục hồi</span><span class="bx-c bx-ct">${bxE(c.tai_dien??0)} tái diễn</span>` : 'Chưa có lượt rà trước để so sánh (phần mềm tự chốt 09:10 và 16:10 hằng ngày).'}</div>`;
 }
 function boardRow(x){
   const ref = esc(x.ref);
   const dev = `${x.key?`<a class="bx-st" href="${stUrl(x.key)}">${esc(x.station)}</a>`:`<b class="bx-st">${esc(x.station)}</b>`}${x.device?`<div>${esc(x.device)}</div>`:''}${x.serial&&x.serial!==x.device?`<div class="bx-sn">SN ${esc(x.serial)}</div>`:''}
-    <div class="bx-tags"><span class="bx-t">${esc(x.title)}</span>${x.repeat?`<span class="bx-tag bx-rep">tái diễn${x.count>1?' ×'+esc(x.count):''}${x.ngay>1?`, ${esc(x.ngay)} ngày`:''}</span>`:''}${x.loss_kw?`<span class="bx-tag bx-loss">mất ~${Math.round(Number(x.loss_kw)||0)} kW</span>`:''}</div>`;
+    <div class="bx-tags"><span class="bx-t">${esc(x.title)}</span>${x.repeat?`<span class="bx-tag bx-rep">tái diễn${x.count>1?' ×'+bxE(x.count):''}${x.ngay>1?`, ${bxE(x.ngay)} ngày`:''}</span>`:''}${x.loss_kw?`<span class="bx-tag bx-loss">mất ~${Math.round(Number(x.loss_kw)||0)} kW</span>`:''}</div>`;
   const viec = `<span class="bx-han ${bxHan(x.han)}">${esc(String(x.han||"").toUpperCase())}:</span> ${esc(x.viec)}${x.hoan_tat?`<div class="bx-done">✓ Hoàn tất khi: ${esc(x.hoan_tat)}</div>`:''}${x.nguoi?`<div class="bx-sn">👤 ${esc(x.nguoi)}</div>`:''}${x.sua?'<div class="bx-sn">(đã sửa)</div>':''}`;
   const kids = (x.children||[]).length ? `<details class="bx-kids"><summary>Xem từng trạm (${x.children.length})</summary>${x.children.map(c=>
-      `<div><a class="bx-st" href="${stUrl(c.key)}">${esc(c.station)}</a> · ${esc(c.device)}${c.repeat?` <span class="bx-tag bx-rep">tái diễn ×${esc(c.count)}</span>`:''}<div class="bx-sn">${esc(c.evidence)}</div></div>`).join('')}</details>` : '';
-  const xlHet = x.xl && x.xl.until && (d => !isNaN(d) && d < Date.now())(new Date(String(x.xl.until).replace(/^(\d{4}-\d\d-\d\d) /,"$1T")));
+      `<div><a class="bx-st" href="${stUrl(c.key)}">${esc(c.station)}</a> · ${esc(c.device)}${c.repeat?` <span class="bx-tag bx-rep">tái diễn ×${bxE(c.count)}</span>`:''}<div class="bx-sn">${esc(c.evidence)}</div></div>`).join('')}</details>` : '';
+  const xlHet = bxXlHet(x);
   const xl = xlHet ? `<div class="bx-sn" style="color:var(--bad)">⏰ ${esc(x.xl.who)} đã ghi xử lý ${esc(bxTime(x.xl.at))}, hết hạn theo dõi ${esc(bxTime(x.xl.until))}: kiểm tra lại.</div>${viec}`
     : x.xl ? `<b>✅ ${esc(x.xl.who)} ghi đã xử lý ${esc(bxTime(x.xl.at))}:</b> ${esc(x.xl.note)}<div class="bx-sn">Không báo lại đến ${esc(bxTime(x.xl.until))}; hết hạn mà lỗi còn thì tự báo lại.</div>` : '';
-  const nut = !BX_EDIT ? '' : x.xl ? `<button class="bx-ed" title="Báo lại bình thường" onclick="bxUndo(${Number(x.xl.id)||0})">↩ Bỏ đánh dấu</button>`
+  const nut = !BX_EDIT ? '' : (x.xl && !xlHet) ? `<button class="bx-ed" title="Báo lại bình thường" onclick="bxUndo(${Number(x.xl.id)||0})">↩ Bỏ đánh dấu</button>`
     : `<button class="bx-ed" title="Sửa việc cần làm / hạn" onclick="bxEdit(this)">✎ Sửa</button>${x.block!=='phuc_hoi'&&x.vendor?`<button class="bx-ed" title="Ghi đã xử lý, không báo lại" onclick="bxXuLy(this)">✅ Đã xử lý</button>`:''}`;
   return `<tr data-ref="${ref}"><td>${dev}${nut?`<div class="bx-nut">${nut}</div>`:''}</td><td>${esc(x.evidence)}<div class="bx-sn">từ ${esc(bxTime(x.since))}</div>${kids}</td>
     <td class="bx-v">${xl||viec}</td></tr>`;
@@ -51,8 +53,16 @@ async function bxUndo(id){
   try{ const r = await post("/api/xuly_tam_bo", {id}); toast(r.ok?"Đã bỏ đánh dấu, lỗi sẽ báo lại bình thường":(r.msg||"Không lưu được")); if(r.ok) route(); }
   catch(e){ toast("Không lưu được"); }
 }
+// "đã xử lý" quá hạn theo dõi (giờ không ghi múi giờ coi là giờ Việt Nam; chỉ có ngày thì hết hạn cuối ngày đó)
+function bxXlHet(x){
+  if(!x || !x.xl || !x.xl.until) return false;
+  let t = String(x.xl.until).trim().replace(/^(\d{4}-\d\d-\d\d) /,"$1T");
+  if(/^\d{4}-\d\d-\d\d$/.test(t)) t += "T23:59:59";
+  if(/^\d{4}-\d\d-\d\dT[\d:.]+$/.test(t)) t += "+07:00";
+  const d = new Date(t); return !isNaN(d) && d < Date.now();
+}
 const BX_MO = {};      // khối nào người dùng tự mở / đóng (giữ khi trang tự cập nhật)
-const bxNay = x => /ngay|trong ngày/i.test(x.han||"") && x.block!=="phuc_hoi" && !x.xl;
+const bxNay = x => /ngay|trong ngày/i.test(x.han||"") && x.block!=="phuc_hoi" && !(x.xl && !bxXlHet(x));
 function bxTable(L, pri){
   return L.length ? `<div class="tw"><table class="bx-tb"><thead><tr><th>Nhà máy / thiết bị</th><th>Bằng chứng và trạng thái</th><th>Việc cần làm tiếp</th></tr></thead><tbody>${L.map((x,j)=>pri?boardRow(x).replace('<td>','<td><div class="bx-pri">ƯU TIÊN '+(j+1)+'</div>'):boardRow(x)).join('')}</tbody></table></div>` : '<div class="bx-none">Không có</div>';
 }
@@ -65,10 +75,10 @@ function bxPhone(B){
 function boardHtml(B, opt){
   BX = B; BX_EDIT = !!(opt&&opt.edit);
   if(!B || !B.blocks) return '<div class="empty">Chưa có bảng theo dõi xử lý</div>';
-  const n = Object.values(B.blocks).reduce((a,l)=>a+(l||[]).length,0);
+  const n = Object.values(B.blocks).reduce((a,l)=>a+(Array.isArray(l)?l.length:0),0);
   return `<div class="bx" id="bx">
     <div class="bx-head"><div><h2>BẢNG THEO DÕI XỬ LÝ</h2><p>${bxMoc(B)}</p>
-      <small>${(B.tom_tat||{}).tram||0} trạm · ${n} việc đang theo dõi</small>
+      <small>${bxE((B.tom_tat||{}).tram||0)} trạm · ${n} việc đang theo dõi</small>
       ${(B.luot_doc||[]).length?`<div class="bx-read">${bxRead(B).map(t=>`<span class="${/thiếu/.test(t)?'miss':''}">${esc(t)}</span>`).join('')}</div>`:''}
       ${(B.dem_nhanh||[]).length?`<div class="bx-read">${bxQuick(B).map(t=>`<span>${esc(t)}</span>`).join('')}</div>`:''}</div>
       <div class="bx-act">${opt&&opt.actions||''}<button class="btn" onclick="boardPng()">📷 Xuất ảnh</button></div></div>
@@ -171,7 +181,7 @@ function priorityHtml(B){
       <small>Ưu tiên lỗi có bằng chứng trước, sau đó xác minh trạm sản lượng riêng thấp. Đây là danh sách giao việc, không phải xếp hạng hiệu suất; hạn là đề xuất.</small></div>
       <div class="bx-act"><button class="btn" onclick="priorityPng()">📷 Xuất ảnh</button></div></div>
     <div class="bx-blk"><div class="tw"><table class="bx-tb ut-tb"><thead><tr><th>Ưu tiên / hạn</th><th>Hãng / nhà máy / thiết bị</th><th>Bằng chứng đã có</th><th>Giao việc và tiêu chí hoàn tất</th></tr></thead><tbody>
-    ${L.map(x=>`<tr class="${x.han==='Ngay'?'ut-ngay':x.han==='Trong ngày'?'ut-trong':''}"><td><b class="ut-n">${esc(x.stt)}</b><div class="bx-han ${x.han==='Ngay'||x.han==='Trong ngày'?'bx-h0':'bx-h2'}">${esc(String(x.han||"").toUpperCase())}</div></td>
+    ${L.map(x=>`<tr class="${x.han==='Ngay'?'ut-ngay':x.han==='Trong ngày'?'ut-trong':''}"><td><b class="ut-n">${bxE(x.stt)}</b><div class="bx-han ${x.han==='Ngay'||x.han==='Trong ngày'?'bx-h0':'bx-h2'}">${esc(String(x.han||"").toUpperCase())}</div></td>
       <td><div class="bx-sn">${esc(x.hang)}</div><a class="bx-st" href="${stUrl(x.key)}">${esc(x.station)}</a>${x.device?`<div>${esc(x.device)}</div>`:''}${x.serial?`<div class="bx-sn">SN ${esc(x.serial)}</div>`:''}<div class="bx-t">${esc(x.title)}</div></td>
       <td>${esc(x.evidence)}</td><td>${esc(x.de_xuat)}<div class="bx-done">✓ Hoàn tất khi: ${esc(x.hoan_tat)}</div></td></tr>`).join('')}</tbody></table></div></div>
     <div class="bx-notes"><b>NGUYÊN TẮC TRIỂN KHAI / NGHIỆM THU</b>${(B.an_toan||[]).map(t=>`<div>• ${esc(t)}</div>`).join('')}</div></div>`;
@@ -224,7 +234,7 @@ function acceptanceHtml(L){
       return `<tr><td><b>${esc(bxTime(r.dong_luc))}</b><div><a class="bx-st" href="${stUrl(r.vendor+'|'+r.station_code)}">${esc(r.station)}</a></div>${r.serial?`<div class="bx-sn">SN ${esc(r.serial)}</div>`:''}</td>
         <td>${esc(r.ma_loi)}<div class="bx-sn">từ ${esc(bxTime(r.bat_dau))}</div><div>${esc(r.cach_xu_ly||'')}</div>${r.ghi_tay?`<div class="bx-done">Ghi tay: ${esc(r.ghi_tay)}</div>`:''}</td>
         <td>Trước: ${esc(fmtS(r.truoc))}<br>Sau: ${esc(fmtS(r.sau))}</td>
-        <td>${!c?'<span class="muted">chưa đủ số liệu bức xạ</span>':c.sau==null?`Trước: <b>${esc(String(c.truoc).replace('.',','))}</b> ${esc(r.don_vi)} (${esc(c.ngay_truoc)} ngày nắng)<div class="bx-sn">Sau: chưa đủ ngày nắng tương đồng (${esc(c.ngay_sau)}/2)</div>`
-          :`Trước <b>${esc(String(c.truoc).replace('.',','))}</b> → sau <b>${esc(String(c.sau).replace('.',','))}</b> ${esc(r.don_vi)} <span class="bx-c ${c.chenh>=0?'bx-cp':'bx-cm'}">${c.chenh>=0?'+':''}${esc(String(c.chenh).replace('.',','))}%</span><div class="bx-sn">${esc(c.ngay_truoc)} ngày trước / ${esc(c.ngay_sau)} ngày sau, bức xạ lệch ≤ 15%</div>`}</td></tr>`; }).join('')}</tbody></table></div>
+        <td>${!c?'<span class="muted">chưa đủ số liệu bức xạ</span>':c.sau==null?`Trước: <b>${esc(String(c.truoc).replace('.',','))}</b> ${esc(r.don_vi)} (${bxE(c.ngay_truoc)} ngày nắng)<div class="bx-sn">Sau: chưa đủ ngày nắng tương đồng (${bxE(c.ngay_sau)}/2)</div>`
+          :`Trước <b>${esc(String(c.truoc).replace('.',','))}</b> → sau <b>${esc(String(c.sau).replace('.',','))}</b> ${esc(r.don_vi)} <span class="bx-c ${c.chenh>=0?'bx-cp':'bx-cm'}">${c.chenh>=0?'+':''}${esc(String(c.chenh).replace('.',','))}%</span><div class="bx-sn">${bxE(c.ngay_truoc)} ngày trước / ${bxE(c.ngay_sau)} ngày sau, bức xạ lệch ≤ 15%</div>`}</td></tr>`; }).join('')}</tbody></table></div>
     <p class="muted" style="font-size:12px;margin:8px 0 0">Ngày nắng: bức xạ ≥ 75% ngày nắng nhất trước sự cố; tương đồng: bức xạ lệch ≤ 15%. Cần ≥ 2 ngày sau sửa mới so. Chưa đủ dữ liệu để cam kết mức tăng kWh.</p></div>`;
 }

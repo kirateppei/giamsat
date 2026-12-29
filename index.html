@@ -147,7 +147,8 @@ th{white-space:normal;line-height:1.3}
 .muted{color:var(--muted)}
 :root{--bar:#13284a}:root[data-theme="dark"]{--bar:#7fa6e0}@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bar:#7fa6e0}}
 .kpis.k3{grid-template-columns:repeat(3,1fr)}
-#stale.on{display:block}#stale{display:none}
+.stale{display:none;background:var(--bad-soft);border:1px solid var(--bad);color:#a3161c;border-radius:12px;padding:10px 14px;font-size:13px;font-weight:600;margin-bottom:16px}.stale.on{display:block}
+:root[data-theme="dark"] .stale{color:#ff8a8e}@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .stale{color:#ff8a8e}}
 /* ---------- search modal */
 .modal{position:fixed;inset:0;background:rgba(8,17,31,.55);backdrop-filter:blur(4px);display:none;align-items:flex-start;justify-content:center;z-index:50;padding-top:12vh}
 .modal.on{display:flex}
@@ -346,8 +347,9 @@ pre.sum{white-space:pre-wrap;font:12.5px/1.5 ui-monospace,Consolas,monospace;mar
   table.rsp tr{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:10px 4px;border-bottom:1px solid var(--line)}
   table.rsp td{border:0;padding:2px 4px}
   table.rsp td.mhide{display:none}
-  table.rsp td[data-label]:not(.nm)::before{content:attr(data-label) ": ";color:var(--muted);font-size:12px;font-weight:400}
-  .kpis.k3{grid-template-columns:1fr 1fr}.kpis.k3>:nth-child(3){grid-column:span 2}
+  table.rsp td[data-label]:not(.nm):not(.nl)::before{content:attr(data-label) ": ";color:var(--muted);font-size:12px;font-weight:400}
+  table.rsp td:empty{display:none}
+  .kpis.k3{grid-template-columns:1fr 1fr}.kpis>:last-child:nth-child(odd){grid-column:1/-1}
   .tools select{font-size:16px}
   .kpi,.card{backdrop-filter:none}
 }
@@ -382,7 +384,7 @@ pre.sum{white-space:pre-wrap;font:12.5px/1.5 ui-monospace,Consolas,monospace;mar
       <span style="margin-left:auto" class="muted hide-m" id="topNote">Trang chỉ để xem · tự cập nhật 2 phút/lần</span>
       <button class="iconbtn" title="Sáng / tối" onclick="toggleTheme()">◐</button>
     </div>
-    <div class="wrap"><div id="stale" class="demo" role="status" style="background:var(--bad-soft);border-color:var(--bad);color:var(--bad)"></div><div id="view"></div></div>
+    <div class="wrap"><div id="stale" class="stale" role="status"></div><div id="view"></div></div>
   </div>
 </div>
 <nav class="bnav hidden" id="bnav"></nav>
@@ -393,7 +395,10 @@ const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 const fmt=(n,d=0)=>{if(n==null||n==="")return "—";const x=Number(n);return isFinite(x)?x.toLocaleString("vi-VN",{maximumFractionDigits:d,minimumFractionDigits:d}):"—"};
 const num=v=>{const x=Number(v);return isFinite(x)?x:0};
 // thời điểm của số liệu (D.ts) theo giờ Việt Nam; không đọc được thì null
-const tsOf=t=>{if(t==null||t==="")return null;let d=new Date(typeof t==="string"?t.replace(/^(\d{4}-\d\d-\d\d) /,"$1T"):t);return isNaN(d)?null:d};
+// chuỗi giờ không ghi múi giờ thì coi là giờ Việt Nam (+07:00); cắt phần lẻ giây còn 3 chữ số
+const tsOf=t=>{if(t==null||t==="")return null;if(typeof t==="string"){t=t.trim().replace(/^(\d{4}-\d\d-\d\d) /,"$1T").replace(/(\.\d{3})\d+/,"$1");
+  if(/^\d{4}-\d\d-\d\d$/.test(t))t+="T00:00:00";if(/^\d{4}-\d\d-\d\dT[\d:.]+$/.test(t))t+="+07:00"}
+  const d=new Date(t);return isNaN(d)?null:d};
 const vnParts=d=>{const o={};new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Ho_Chi_Minh",year:"numeric",month:"numeric",day:"numeric"}).formatToParts(d).forEach(p=>o[p.type]=+p.value);return {y:o.year,m:o.month,d:o.day}};
 const dataDay=()=>vnParts(tsOf(D&&D.ts)||new Date());
 const ageMin=()=>{const d=tsOf(D&&D.ts);return d?Math.round((Date.now()-d.getTime())/60000):null};
@@ -412,16 +417,20 @@ async function decrypt(enc,pin){
   const pt=await crypto.subtle.decrypt({name:"AES-GCM",iv:b64(enc.iv)},keyCache[id],b64(enc.ct));
   return JSON.parse(new TextDecoder().decode(pt));
 }
-let LAST_IV="",LAST_OK=0,LOAD_ERR="",LOADING=false,PENDING=false;
+let LAST_IV="",BAD_IV="",LAST_OK=0,LOAD_ERR="",LOADING=false,PENDING=false;
 async function load(force){
   const ctl=typeof AbortController!=="undefined"?new AbortController():null,tm=ctl&&setTimeout(()=>ctl.abort(),25000);
   try{
     const r=await fetch("data.json?t="+Date.now(),{cache:"no-store",signal:ctl&&ctl.signal});
     if(!r.ok)throw new Error("Chưa có số liệu ("+r.status+")");
     const enc=await r.json();
-    if(!force&&D&&enc.iv&&enc.iv===LAST_IV){LAST_OK=Date.now();LOAD_ERR="";return null}   // số liệu chưa đổi: không giải mã, không vẽ lại
-    const d=await decrypt(enc,PIN);LAST_IV=enc.iv||"";LAST_OK=Date.now();LOAD_ERR="";
-    if(d&&typeof d==="object"){d.stations=Array.isArray(d.stations)?d.stations:[];d.events=Array.isArray(d.events)?d.events:[]}   // thiếu danh sách thì coi như rỗng
+    const sig=[enc.iv,enc.salt,enc.iter,(enc.ct||"").length,(enc.ct||"").slice(-24)].join("|");
+    if(!force&&D&&enc.iv&&sig===LAST_IV){LAST_OK=Date.now();LOAD_ERR="";return null}   // số liệu chưa đổi: không giải mã, không vẽ lại
+    if(!force&&sig===BAD_IV){const e=new Error("pin");e.name="OperationError";throw e}  // đã thử mã PIN này với bản này: không tính lại
+    let d;try{d=await decrypt(enc,PIN)}catch(e){if(e&&e.name==="OperationError")BAD_IV=sig;throw e}
+    LAST_IV=sig;LAST_OK=Date.now();LOAD_ERR="";
+    if(!d||typeof d!=="object"||Array.isArray(d))throw new Error("Chưa có số liệu (sai định dạng)");
+    d.stations=Array.isArray(d.stations)?d.stations.filter(x=>x&&typeof x==="object"):[];d.events=Array.isArray(d.events)?d.events.filter(x=>x&&typeof x==="object"):[];   // thiếu danh sách thì coi như rỗng
     return d;
   }finally{tm&&clearTimeout(tm)}
 }
@@ -432,19 +441,25 @@ function updStale(){
   if(age==null)msg.push("⚠ Không rõ thời điểm cập nhật số liệu.");
   else if(age>lim)msg.push(`⚠ Trang chưa được cập nhật ${age} phút - máy chạy phần mềm có thể đang tắt / mất mạng.`);
   if(LOAD_ERR)msg.push(`⚠ ${LOAD_ERR} Đang hiện số liệu lúc ${D.luc||"trước"}.`);
-  el.textContent=msg.join(" ");el.classList.toggle("on",msg.length>0);
+  const m=msg.join(" ");if(el.textContent!==m)el.textContent=m;el.classList.toggle("on",msg.length>0);
   const ls=$("#liveSide");if(ls)ls.innerHTML=(age==null||age>lim||LOAD_ERR)?`<span class="dot" style="background:var(--bad)"></span> ${age==null?"Không rõ giờ cập nhật":age>lim?"Chưa cập nhật "+age+" phút":"Không tải được số liệu mới"}`:`<span class="dot"></span> ${esc(D.may)} đang chạy`;
 }
 // đặt nhãn cột cho bảng .rsp (điện thoại ẩn tiêu đề cột)
 function labelTables(){
-  document.querySelectorAll("#view table.rsp").forEach(t=>{const h=[...t.querySelectorAll("thead th")].map(th=>th.textContent.trim());
+  document.querySelectorAll("#view table.rsp").forEach(t=>{const h=[...t.querySelectorAll("thead th")].map(th=>{const c=th.cloneNode(true);c.querySelectorAll(".u").forEach(u=>u.remove());const x=c.textContent.trim();return x==="#"?"":x});
     t.querySelectorAll("tbody tr").forEach(tr=>[...tr.children].forEach((td,i)=>{if(h[i]&&!td.dataset.label)td.dataset.label=h[i]}))});
 }
 // các nút lọc gọi thẳng pageHome()/pagePerf()… nên gắn nhãn mỗi khi #view đổi nội dung
 if(typeof MutationObserver!=="undefined")new MutationObserver(()=>labelTables()).observe($("#view"),{childList:true});
+let WAS_NARROW=null,RZ=0;
+// xoay máy / đổi cỡ cửa sổ qua mốc 760px thì vẽ lại (biểu đồ chọn khổ theo bề rộng)
+addEventListener("resize",()=>{clearTimeout(RZ);RZ=setTimeout(()=>{if(!D||WAS_NARROW===null||narrow()===WAS_NARROW)return;
+  if(document.querySelector(".ichips.all, .bx-in")){PENDING=true;return}const y=scrollY;safeRoute();scrollTo(0,y)},250)});
+function showErr(e){console.error(e);$("#view").innerHTML=`<div class="card empty">Không hiển thị được trang này (số liệu thiếu hoặc sai định dạng). Thử lại sau ít phút hoặc báo người quản lý phần mềm.<div class="muted" style="font-size:12px;margin-top:6px">${esc(e&&e.message)}</div></div>`}
 function safeRoute(){
+  WAS_NARROW=narrow();
   try{route();labelTables()}
-  catch(e){console.error(e);$("#view").innerHTML=`<div class="card empty">Không hiển thị được trang này (số liệu thiếu hoặc sai định dạng). Thử lại sau ít phút hoặc báo người quản lý phần mềm.<div class="muted" style="font-size:12px;margin-top:6px">${esc(e&&e.message)}</div></div>`}
+  catch(e){showErr(e)}
   updStale();
 }
 async function unlock(){
@@ -474,9 +489,10 @@ let NAV=NAV0;
 const STATE={ok:["Bình thường","t-ok"],warn:["Cảnh báo","t-warn"],off:["Ngoại tuyến","t-bad"],nodata:["Chưa có số liệu","t-nd"]};
 let EVK=null,EVD=null;
 const evKeys=()=>{if(EVD!==D){EVD=D;EVK=new Set((D.events||[]).filter(e=>!e.w&&e.key).map(e=>e.key))}return EVK};
-const stOf=s=>{const st=STATE[s.st]?s.st:(s.st==="offline"?"off":"nodata");
+const hasSt=k=>typeof k==="string"&&Object.prototype.hasOwnProperty.call(STATE,k);
+const stOf=s=>{const st=hasSt(s.st)?s.st:(s.st==="offline"?"off":s.st==null||s.st===""?"nodata":"warn");   // trạng thái lạ: báo vàng để người xem kiểm tra
   if(st==="ok"&&(s.o>0||(s.is||[]).some(x=>x&&x.lv==="bad")||evKeys().has(s.key)))return "warn";return st};
-const tag=s=>{const [t,c]=STATE[s]||["—","t-nd"];return `<span class="tag ${c}"><i></i>${t}</span>`};
+const tag=s=>{const [t,c]=hasSt(s)?STATE[s]:["—","t-nd"];return `<span class="tag ${c}"><i></i>${t}</span>`};
 const dur=m=>{m=Math.max(0,Math.round(num(m)));const d=Math.floor(m/1440),h=Math.floor(m%1440/60),mm=m%60;return (d?d+" ngày ":"")+(h?h+" giờ ":"")+(d?"":mm+" phút")};
 const stUrl=k=>"#tram="+encodeURIComponent(k??"").replace(/['()]/g,c=>"%"+c.charCodeAt(0).toString(16).toUpperCase());
 function chrome(active,crumbs){
@@ -523,7 +539,7 @@ function pageHome(){
   chrome("#",[["Tổng quan","#"]]);
   const st=D.stations,cnt=s=>st.filter(x=>stOf(x)===s).length;
   // trạm chưa có số liệu không tính vào inverter; trạm chạy dư không bù cho trạm thiếu
-  const live=st.filter(s=>s.st!=="nodata"),run=live.reduce((a,s)=>a+Math.min(num(s.run),num(s.exp)),0),exp=live.reduce((a,s)=>a+num(s.exp),0);
+  const live=st.filter(s=>stOf(s)!=="nodata"),run=live.reduce((a,s)=>a+Math.min(num(s.run),num(s.exp)),0),exp=live.reduce((a,s)=>a+num(s.exp),0);
   const op=D.events.filter(e=>!e.w),loss=op.reduce((a,e)=>a+num(e.l),0);
   const r={off:0,warn:1,nodata:2,ok:3};
   const list=st.filter(s=>(!F||stOf(s)===F)&&(!CTY||s.c===CTY)).sort((a,b)=>((r[stOf(a)]??9)-(r[stOf(b)]??9))||String(a.n||"").localeCompare(String(b.n||""),"vi"));
@@ -546,17 +562,17 @@ function pageHome(){
     <div class="tw"><table class="rsp stt"><thead><tr><th>Trạm</th><th>Trạng thái</th><th class="hide-m">Lỗi chi tiết</th><th class="num hide-m" style="min-width:84px"><span class="u">kWp</span></th><th class="num">Đang phát <span class="u">(kW)</span></th><th class="hide-m">Đường công suất hôm nay</th><th class="num">Sản lượng hôm nay <span class="u">(kWh)</span></th><th class="num hide-m">Inverter chạy / định mức</th></tr></thead>
     <tbody>${list.map(s=>`<tr onclick="location.hash='${esc(stUrl(s.key))}'">
       <td class="nm"><b>${esc(s.n)}</b><small>${esc((s.c||'').replace('Công ty ',''))} · ${esc(String(s.v||'').toUpperCase())}</small></td>
-      <td>${tag(stOf(s))}</td><td class="hide-m mhide">${issueChips(s.is)}</td><td class="num hide-m mhide">${fmt(s.kwp,0)} kWp</td>
-      <td class="num"><b>${fmt(s.p,0)}</b> kW<div class="bar" style="margin-top:5px"><span style="width:${s.kwp>0?Math.max(0,Math.min(100,num(s.p)/s.kwp*100)):0}%"></span></div></td>
-      <td class="hide-m mhide">${spark(s.sp)}</td><td class="num">${s.e==null?'<span class="nodata">Chưa có số liệu</span>':s.pu?`≥ ${fmt(s.e,1)} kWh<div class="nodata">đến ${esc(s.pu)}</div>`:fmt(s.e,0)+' kWh'}</td>
-      <td class="num hide-m mhide"><span style="${(s.run||0)<(s.exp||0)?'color:var(--bad);font-weight:700':''}">${s.st==="nodata"?'?':s.run??'—'}/${s.exp??'—'}</span></td></tr>`).join("")}</tbody></table></div></div>
+      <td class="nl">${tag(stOf(s))}</td><td class="hide-m mhide">${issueChips(s.is)}</td><td class="num hide-m mhide">${fmt(s.kwp,0)} kWp</td>
+      <td class="num" data-label="Đang phát"><b>${fmt(s.p,0)}</b> kW<div class="bar" style="margin-top:5px"><span style="width:${s.kwp>0?Math.max(0,Math.min(100,num(s.p)/s.kwp*100)):0}%"></span></div></td>
+      <td class="hide-m mhide">${spark(s.sp)}</td><td class="num" data-label="Hôm nay">${s.e==null?'<span class="nodata">Chưa có số liệu</span>':s.pu?`≥ ${fmt(s.e,1)} kWh<div class="nodata">đến ${esc(s.pu)}</div>`:fmt(s.e,0)+' kWh'}</td>
+      <td class="num hide-m mhide"><span style="${(s.run||0)<(s.exp||0)?'color:var(--bad);font-weight:700':''}">${s.st==="nodata"?'?':esc(s.run??'—')}/${esc(s.exp??'—')}</span></td></tr>`).join("")}</tbody></table></div></div>
   <p class="muted" style="font-size:12px">Trang chỉ để xem. Nhận / xử lý sự cố: dùng Telegram hoặc giao diện trên máy đang chạy phần mềm.</p>`;
 }
 function lineChart(sp,kwp){
   const v=(sp||[]).map(x=>x==null?null:+x),ok=v.filter(x=>x!=null);
   if(!ok.length)return '<div class="empty">Chưa có số liệu hôm nay.</div>';
   // 42 điểm = 5:00 → 18:40 (20 phút/điểm); số điểm khác thì dàn đều trên cùng khoảng giờ
-  const N=Math.max(2,v.length),FS=narrow()?13:11,mx=Math.max(1,...ok)*1.08,W=narrow()?420:900,H=240,L=44,B=26,X=i=>L+(W-L)*i/(N-1),Y=y=>H-B-(H-B-12)*y/mx;let p="",on=false;
+  const N=Math.max(2,v.length),FS=narrow()?13:11,mx=Math.max(1,...ok)*1.08,W=narrow()?360:900,H=240,L=Math.max(44,Math.ceil(fmt(mx).length*FS*.62)+8),B=26,X=i=>L+(W-L)*i/(N-1),Y=y=>H-B-(H-B-12)*y/mx;let p="",on=false;
   v.forEach((y,i)=>{if(y==null){on=false;return}p+=(on?"L":"M")+X(i).toFixed(1)+" "+Y(y).toFixed(1)+" ";on=true});
   let g="";for(let k=0;k<=4;k++){const y=Y(mx*k/4);g+=`<line x1="${L}" x2="${W}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${L-6}" y="${y+4}" font-size="${FS}" fill="var(--muted)" text-anchor="end">${fmt(mx*k/4)}</text>`}
   const span=13+40/60,t=(narrow()?[5,8,11,14,17]:[5,7,9,11,13,15,17]).map(h=>`<text x="${(L+(W-L)*(h-5)/span).toFixed(1)}" y="${H-7}" font-size="${FS}" text-anchor="middle" fill="var(--muted)">${h}h</text>`).join("");
@@ -565,10 +581,10 @@ function lineChart(sp,kwp){
 function barChart(days){
   if(!(days||[]).some(x=>num(x)>0))return '<div class="empty">Chưa có số liệu tháng này.</div>';
   days=days.map(x=>Math.max(0,num(x)));
-  const FS=narrow()?13:11,mx=Math.max(1,...days)*1.08,W=narrow()?420:900,H=220,L=44,B=24,bw=(W-L)/days.length;
+  const FS=narrow()?13:11,mx=Math.max(1,...days)*1.08,W=narrow()?360:900,H=220,L=Math.max(44,Math.ceil(fmt(mx).length*FS*.62)+8),B=24,bw=(W-L)/days.length;
   let g="";for(let k=0;k<=4;k++){const y=H-B-(H-B-12)*k/4;g+=`<line x1="${L}" x2="${W}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${L-6}" y="${y+4}" font-size="${FS}" fill="var(--muted)" text-anchor="end">${fmt(mx*k/4)}</text>`}
   return `<svg class="chart2" viewBox="0 0 ${W} ${H}">${g}`+days.map((y,i)=>{const h=(H-B-12)*y/mx;return `<rect x="${(L+i*bw+bw*.18).toFixed(1)}" y="${(H-B-h).toFixed(1)}" width="${(bw*.64).toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="${y?'var(--bar)':'var(--line)'}" class="bcol"><title>Ngày ${i+1}: ${fmt(y)} kWh</title></rect>`+
-    ((i+1)%(narrow()?5:3)===1?`<text x="${(L+i*bw+bw/2).toFixed(1)}" y="${H-6}" font-size="${FS}" text-anchor="middle" fill="var(--muted)">${i+1}</text>`:"")}).join("")+`</svg>`;
+    ((narrow()?(i===0||(i+1)%5===0):(i+1)%3===1)?`<text x="${(L+i*bw+bw/2).toFixed(1)}" y="${H-6}" font-size="${FS}" text-anchor="middle" fill="var(--muted)">${i+1}</text>`:"")}).join("")+`</svg>`;
 }
 function pageStation(s){
   chrome("#",[["Tổng quan","#"],[s.n,stUrl(s.key)]]);
@@ -580,7 +596,7 @@ function pageStation(s){
     <div class="kpis" style="margin-top:16px"><div class="kpi"><div class="ic">${ICON.bolt}</div><div class="l">Đang phát</div><div class="v">${fmt(s.p,1)} kW</div><div class="s">${s.kwp>0?fmt(num(s.p)/s.kwp*100,0):"—"}% công suất</div></div>
       <div class="kpi"><div class="ic">${ICON.sun}</div><div class="l">Hôm nay</div><div class="v">${s.e==null?'<span style="font-size:16px">Chưa có số liệu</span>':fmt(s.e,0)+' kWh'}</div><div class="s">${s.kwp&&s.e?fmt(s.e/s.kwp,2)+" kWh/kWp":""}</div></div>
       <div class="kpi"><div class="ic">${ICON.chart}</div><div class="l">Tháng này</div><div class="v">${s.m==null?"—":s.m>=10000?fmt(s.m/1000,1)+" MWh":fmt(s.m)+" kWh"}</div><div class="s">${s.kwp>0&&s.m!=null?fmt(s.m/s.kwp,0)+" kWh/kWp":""}</div></div>
-      <div class="kpi ${(s.run||0)<(s.exp||0)?'bad':'ok'}"><div class="ic">${ICON.inv}</div><div class="l">Inverter chạy / định mức</div><div class="v">${s.st==="nodata"?"?":esc(s.run??"—")}/${esc(s.exp??"—")}</div><div class="s">${(s.rep||[]).length?s.rep.length+" đang sửa":"&nbsp;"}</div></div>
+      <div class="kpi ${(s.run||0)<(s.exp||0)?'bad':'ok'}"><div class="ic">${ICON.inv}</div><div class="l">Inverter chạy / định mức</div><div class="v">${s.st==="nodata"?"?":esc(s.run??"—")}/${esc(s.exp??"—")}</div><div class="s">${Array.isArray(s.rep)&&s.rep.length?s.rep.length+" đang sửa":"&nbsp;"}</div></div>
       <div class="kpi ${evI.length?'bad':'ok'}"><div class="ic">${ICON.alert}</div><div class="l">Sự cố</div><div class="v">${evI.length}</div><div class="s">đang mở${ev.length>evI.length?` · ${ev.length-evI.length} cảnh báo`:''}</div></div></div>
     ${(s.is||[]).length?`<div class="card"><h2>Lỗi chi tiết đang có <span class="more">${s.is.length} mục</span></h2><div class="issl">${s.is.map(x=>`<div><span class="ichip ${cls(x.lv)}">${esc(x.t)}</span><small>${esc(x.d||'')}</small></div>`).join('')}</div></div>`:''}
     ${ev.length?`<div class="card"><h2>Sự cố / cảnh báo đang mở</h2>${ev.map(evRow).join("")}</div>`:""}
@@ -637,7 +653,7 @@ function pageMonth(){
 function yearCard(sel){
   const ym=[...Array(12)].map((_,i)=>sel.reduce((a,s)=>a+Math.max(0,num((s.ym||[])[i])),0)),tot=ym.reduce((a,b)=>a+b,0);
   if(!tot)return "";
-  const dd=dataDay(),cur=dd.m-1,FS=narrow()?13:11,mx=Math.max(1,...ym)*1.1,W=narrow()?420:900,H=230,L=50,B=26,bw=(W-L)/12;
+  const dd=dataDay(),cur=dd.m-1,FS=narrow()?13:11,mx=Math.max(1,...ym)*1.1,W=narrow()?360:900,H=230,L=Math.max(50,Math.ceil(fmt(mx/1000).length*FS*.62)+8),B=26,bw=(W-L)/12;
   let g="";for(let k=0;k<=4;k++){const y=H-B-(H-B-12)*k/4;g+=`<line x1="${L}" x2="${W}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${L-6}" y="${y+4}" font-size="${FS}" fill="var(--muted)" text-anchor="end">${fmt(mx*k/4/1000)}</text>`}
   const bars=ym.map((y,i)=>{const h=(H-B-12)*y/mx;return `<rect x="${(L+i*bw+bw*.15).toFixed(1)}" y="${(H-B-h).toFixed(1)}" width="${(bw*.7).toFixed(1)}" height="${h.toFixed(1)}" rx="4" fill="${i===cur?'#f5b301':y?'var(--bar)':'var(--line)'}"><title>Tháng ${i+1}: ${fmt(y/1000,1)} MWh</title></rect>`+
     `<text x="${(L+i*bw+bw/2).toFixed(1)}" y="${H-7}" font-size="${FS}" text-anchor="middle" fill="var(--muted)">${narrow()?i+1:"T"+(i+1)}</text>`+(y?`<text x="${(L+i*bw+bw/2).toFixed(1)}" y="${(H-B-h-4).toFixed(1)}" font-size="${FS-1}" text-anchor="middle" fill="var(--muted)">${fmt(y/1000,0)}</text>`:"")}).join("");
@@ -660,13 +676,13 @@ function pagePerf(){
     .sort((x,y)=>PS==="thang"?((x.md??99)-(y.md??99)):((x.t??99)-(y.t??99)));
   const bad=L.filter(x=>x.dl!=null&&x.dl<=-10).length;
   const pill=(k,t)=>`<a class="pill ${PS===k?'on':''}" href="#hieusuat" onclick="PS='${k}';pagePerf();return false">${t}</a>`;
-  $("#view").innerHTML=notes()+`<div class="kpis">
+  $("#view").innerHTML=notes()+`<div class="kpis k3">
     <div class="kpi"><div class="ic">${ICON.sun}</div><div class="l">kWh/kWp hôm nay (toàn bộ)</div><div class="v">${D.kwp>0?fmt(D.energy/D.kwp,2):"—"}</div><div class="s">${esc(D.luc)}</div></div>
     <div class="kpi bad"><div class="ic">${ICON.alert}</div><div class="l">Trạm thấp hơn mặt bằng ≥ 10%</div><div class="v">${bad}</div><div class="s">tô đỏ trong bảng</div></div>
     <div class="kpi"><div class="ic">${ICON.chart}</div><div class="l">kWh/kWp tháng (TB / ngày)</div><div class="v">${D.kwp>0?fmt(D.month/D.kwp/dm,2):"—"}</div><div class="s">${dm} ngày</div></div></div>
   <div class="card"><h2>Xếp hạng hiệu suất <span class="more">thấp nhất ở trên</span></h2>
     <div class="pills">${pill("ngay","Theo hôm nay")}${pill("thang","Theo tháng")}</div>
-    <div class="tools"><select onchange="PC=this.value;pagePerf()"><option value="">Tất cả công ty</option>${comps.map(c=>`<option ${c===PC?'selected':''}>${esc(c)}</option>`).join("")}</select></div>
+    <div class="tools"><select onchange="PC=this.value;pagePerf()"><option value="">Tất cả công ty</option>${comps.map(c=>`<option value="${esc(c)}" ${c===PC?'selected':''}>${esc(c)}</option>`).join("")}</select></div>
     <div class="tw"><table class="rsp"><thead><tr><th>#</th><th>Trạm</th><th class="num">kWh/kWp hôm nay</th><th class="num">TB 7 ngày trước</th><th class="num">So mặt bằng ${PS==="thang"?"tháng":"hôm nay"}</th><th class="num hide-m">kWh/kWp tháng</th><th class="num hide-m">TB / ngày (tháng)</th></tr></thead>
     <tbody>${L.map((x,i)=>`<tr onclick="location.hash='${esc(stUrl(x.s.key))}'"${x.dl!=null&&x.dl<=-10?' style="background:var(--bad-soft)"':''}><td>${i+1}</td>
       <td class="nm"><b>${esc(x.s.n)}</b><small>${esc((x.s.c||'').replace('Công ty ',''))}</small></td>
@@ -693,9 +709,9 @@ function pageMaint(){
       <td class="num">${esc(m.w??"—")}${m.std?`<small class="muted"> /${esc(m.std[0])}–${esc(m.std[1])}</small>`:""}</td><td>${esc(m.lw||'—')}</td><td class="num">${esc(m.g??"—")}</td><td>${esc(m.lg||'—')}</td><td class="hide-m">${esc(m.lk||'—')}</td>
       <td class="num">${esc(m.pb||'—')}${m.pb?`<div class="muted" style="font-size:11px">${esc(m.pbd)}</div>`:''}</td><td class="num">${esc(m.q||'—')}${m.q?`<div class="muted" style="font-size:11px">${esc(m.qd)}</div>`:''}</td></tr>`).join("")}</tbody></table></div></div>`;
   }else if(MT==="kho"){
-    // mỗi máy vào đúng 1 nhóm, xét theo thứ tự: mượn → chưa lắp/kho → đã lắp → sửa/bảo hành → khác
+    // mỗi máy vào đúng 1 nhóm, xét theo thứ tự: chưa lắp → đã lắp → trả về kho → mượn → kho/sửa xong → sửa/bảo hành → khác
     const nk=x=>String(x.tt||"").normalize("NFC");
-    const gOf=x=>{const t=nk(x);return /mượn/i.test(t)?1:/chưa lắp|kho|sửa xong/i.test(t)?2:/đã lắp/i.test(t)?3:/sửa|bảo hành/i.test(t)?0:4};
+    const gOf=x=>{const t=nk(x);return /chưa lắp/i.test(t)?2:/đã lắp/i.test(t)?3:/trả|về kho/i.test(t)?2:/mượn/i.test(t)?1:/kho|sửa xong/i.test(t)?2:/sửa|bảo hành/i.test(t)?0:4};
     const grp=["Đang sửa / bảo hành","Đang mượn","Trong kho / sửa xong chưa lắp","Sơ cua đã lắp","Khác"].map((n,i)=>[n,x=>gOf(x)===i]);
     body=grp.map(([n,f])=>{const L=D.kho.filter(f);return L.length?`<div class="card"><h2>${n} <span class="more">${L.length} máy</span></h2><div class="tw"><table class="rsp"><thead><tr><th>Serial</th><th>Loại</th><th>Của</th><th>Đang ở</th><th>Từ ngày</th><th>Tình trạng</th><th class="hide-m">Ghi chú</th></tr></thead>
       <tbody>${L.map(x=>`<tr style="cursor:default"><td><b>${esc(x.sn)}</b></td><td>${esc(x.loai)}</td><td>${esc(x.cua)}</td><td>${esc(x.o)}</td><td>${esc(x.tu||'—')}</td><td>${esc(x.tt)}</td><td class="hide-m" style="white-space:normal;max-width:360px;font-size:12px">${esc(x.gc)}</td></tr>`).join("")}</tbody></table></div></div>`:""}).join("");
@@ -718,7 +734,7 @@ function pageDuty(){
   const old=m=>m==null?'':m>40?' style="color:var(--bad);font-weight:700"':'';
   const vlt=(a,b)=>{const p=String(a).split(/[^0-9]+/).filter(Boolean).map(Number),q=String(b).split(/[^0-9]+/).filter(Boolean).map(Number);for(let i=0;i<Math.max(p.length,q.length);i++){const x=p[i]||0,y=q[i]||0;if(x!==y)return x<y}return false};
   const cu=H.dt&&H.moi&&vlt(H.dt,H.moi);
-  $("#view").innerHTML=notes()+`<div class="kpis">
+  $("#view").innerHTML=notes()+`<div class="kpis k3">
     <div class="kpi"><div class="ic">${ICON.bolt}</div><div class="l">Trực hôm nay (${esc(h0.thu||'')} ${esc(h0.d||'')})</div><div class="v">${esc(h0.truc||'—')}</div><div class="s">${h0.phu&&h0.phu.length?'Trực sự cố: '+esc(h0.phu.join(', ')):'&nbsp;'}</div></div>
     <div class="kpi"><div class="ic">${ICON.inv}</div><div class="l">Máy đang chạy phần mềm</div><div class="v" style="font-size:20px">${esc(H.may||D.may||'—')}</div><div class="s">cập nhật ${esc(D.luc)}</div></div>
     <div class="kpi ${cu?'bad':'ok'}"><div class="ic">${ICON.alert}</div><div class="l">Phiên bản điện thoại</div><div class="v" style="font-size:18px">${esc(H.dt||'—')}</div><div class="s">${cu?'có bản mới '+esc(H.moi)+' - bấm 🔄 trên app':'đã mới nhất'}</div></div></div>
@@ -731,6 +747,9 @@ function pageDuty(){
     <tbody>${(H.hang||[]).map(x=>`<tr style="cursor:default"><td><b>${esc(x.h)}</b></td><td>${esc(x.ts)}</td><td class="num"${old(x.phut)}>${x.phut==null?'—':esc(x.phut)+' phút'}</td><td class="num">${esc(x.n??"—")}</td></tr>`).join("")}</tbody></table></div>
     <p class="muted" style="font-size:12px">Ban ngày phần mềm lấy số liệu khoảng 10 phút/lần, GoodWe 20 phút/lần; quá 40 phút tô đỏ. Ban đêm không lấy số liệu là bình thường.</p></div>`;
 }
+// các nút lọc / tab gọi thẳng pageX(): bọc lại để lỗi vẽ không làm trắng trang
+const guard=f=>function(...a){try{return f.apply(this,a)}catch(e){showErr(e)}};
+pageHome=guard(pageHome);pageStation=guard(pageStation);pageInc=guard(pageInc);pageMonth=guard(pageMonth);pagePerf=guard(pagePerf);pageMaint=guard(pageMaint);pageDuty=guard(pageDuty);
 function route(){
   if(!D)return;
   const h=location.hash,m=h.match(/^#tram=(.+)$/);let k=null;if(m){try{k=decodeURIComponent(m[1])}catch(e){}}
