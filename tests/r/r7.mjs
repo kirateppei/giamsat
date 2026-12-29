@@ -1,0 +1,12 @@
+import { run } from "../harness.mjs";
+import { full } from "../data_gen.mjs";
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const D=full({ts:"2026-12-30T23:50:00+07:00",bao_tri:[{n:"X",c:"C",w:2,std:[52,52],lw:"29/12/2026"}]});
+const r=await run(D,{log:false,now:Date.parse("2026-12-30T23:59:00+07:00"),steps:[]});
+r.w.location.hash="#baotri"; await sleep(30); r.w.eval("MT='bt';pageMaint()");
+const g=()=>(r.doc.querySelector("#view").textContent.match(/\d+ ngày chưa rửa/)||["?"])[0];
+console.log("trước:",g(),"LAST_DAY",r.w.eval("LAST_DAY"));
+r.w.eval(`(()=>{const B=Date;window.Date=class extends B{constructor(...a){super(...(a.length?a:[B.now()+120000]))}static now(){return B.now()+120000}}})()`);
+r.w.__iv.find(x=>x[1]===60000)[0](); await sleep(30);
+console.log("sau 0h:",g(),"LAST_DAY",r.w.eval("LAST_DAY"),"| banner:",JSON.stringify(r.doc.querySelector("#stale").textContent),"| lỗi:",r.errors.filter(e=>!/scrollTo/.test(e)));
+process.exit(0);

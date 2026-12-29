@@ -354,7 +354,7 @@ pre.sum{white-space:pre-wrap;font:12.5px/1.5 ui-monospace,Consolas,monospace;mar
   table.rsp td:empty{display:none}
   .kpis.k3{grid-template-columns:1fr 1fr}.kpis>:last-child:nth-child(odd){grid-column:1/-1}
   .tools select{font-size:16px;max-width:100%;min-width:0}
-  table.wide{min-width:0}table.wide td.nm{min-width:0}table.itab td{white-space:normal}
+  table.wide{min-width:0}table.wide td.nm{min-width:0}table.itab td{white-space:normal;min-width:0!important;max-width:none!important}
   .mshow{display:inline}
   .kpi,.card{backdrop-filter:none}
 }
@@ -401,7 +401,7 @@ const fmt=(n,d=0)=>{if(n==null||n==="")return "—";const x=Number(n);return isF
 const num=v=>{const x=Number(v);return isFinite(x)?x:0};
 // thời điểm của số liệu (D.ts) theo giờ Việt Nam; không đọc được thì null
 // chuỗi giờ không ghi múi giờ thì coi là giờ Việt Nam (+07:00); cắt phần lẻ giây còn 3 chữ số
-const tsOf=t=>{if(t==null||t==="")return null;if(typeof t==="number"&&t>0&&t<1e12)t*=1000;   // giây → mili giây
+const tsOf=t=>{if(t==null||t===""||t===0)return null;if(typeof t==="number"){if(!(t>0))return null;if(t<1e12)t*=1000}   // giây → mili giây
   if(typeof t==="string"){t=t.trim().replace(/^(\d{4}-\d\d-\d\d) /,"$1T").replace(/(\.\d{3})\d+/,"$1");
   if(/^\d{4}-\d\d-\d\d$/.test(t))t+="T00:00:00";if(/^\d{4}-\d\d-\d\dT[\d:.]+$/.test(t))t+="+07:00"}
   const d=new Date(t);return isNaN(d)?null:d};
@@ -451,15 +451,17 @@ function updStale(){
   const el=$("#stale");if(!el||!D)return;
   // sang ngày mới (giờ VN): vẽ lại để số ngày chưa rửa, hạn theo dõi, người trực hôm nay đúng ngày
   const today=vnParts(new Date()).d;if(LAST_DAY&&today!==LAST_DAY){LAST_DAY=today;PENDING=true;applyPending();return}LAST_DAY=today;
-  const age=ageMin(),lim=D.night?120:40,msg=[],old=age!=null&&age>lim,ahead=age!=null&&age< -10,mins=old?(age<120?Math.floor(age/5)*5:Math.floor(age/30)*30):0;
-  if(NEXT)msg.push(`Có số liệu mới lúc ${NEXT.luc||"vừa rồi"}. Bấm Thu gọn để cập nhật trang.`);
-  else if(age==null)msg.push("⚠ Không rõ thời điểm cập nhật số liệu.");
+  // tuổi tính theo bản mới nhất đã nhận (NEXT nếu đang giữ, không thì bản đang hiện)
+  const cur=NEXT||D,td=tsOf(cur.ts),age=td?Math.round((Date.now()-td.getTime())/60000):null,lim=cur.night?120:40,msg=[],old=age!=null&&age>lim,ahead=age!=null&&age< -10,mins=old?(age<120?Math.floor(age/5)*5:Math.floor(age/30)*30):0;
+  if(NEXT)msg.push(`Có số liệu mới lúc ${NEXT.luc||"vừa rồi"}. Bấm vào đây hoặc Thu gọn để cập nhật trang.`);
+  if(age==null)msg.push("⚠ Không rõ thời điểm cập nhật số liệu.");
   else if(ahead)msg.push("⚠ Giờ của số liệu lệch với đồng hồ máy này, không biết số liệu mới hay cũ.");
   else if(old)msg.push(LOAD_ERR&&/PIN/.test(LOAD_ERR)?`⚠ Số liệu trên trang đã hơn ${mins} phút.`:`⚠ Trang chưa được cập nhật hơn ${mins} phút - máy chạy phần mềm có thể đang tắt / mất mạng.`);
-  if(LOAD_ERR&&!NEXT)msg.push(`⚠ ${LOAD_ERR} Đang hiện số liệu lúc ${D.luc||"trước"}.`);
+  if(LOAD_ERR)msg.push(`⚠ ${LOAD_ERR} Đang hiện số liệu lúc ${D.luc||"trước"}.`);
   const m=msg.join(" ");if(el.textContent!==m)el.textContent=m;el.classList.toggle("on",msg.length>0);
-  const ls=$("#liveSide"),lh=(!NEXT&&(age==null||ahead||old||LOAD_ERR))?`<span class="dot" style="background:var(--bad)"></span> ${age==null?"Không rõ giờ cập nhật":ahead?"Giờ số liệu lệch":old?"Chưa cập nhật hơn "+mins+" phút":"Không tải được số liệu mới"}`:`<span class="dot"></span> ${esc(D.may)} đang chạy`;
-  if(ls&&ls.innerHTML!==lh)ls.innerHTML=lh;
+  el.onclick=NEXT?()=>applyPending(true):null;el.style.cursor=NEXT?"pointer":"";
+  const ls=$("#liveSide"),lh=(age==null||ahead||old||LOAD_ERR)?`<span class="dot" style="background:var(--bad)"></span> ${age==null?"Không rõ giờ cập nhật":ahead?"Giờ số liệu lệch":old?"Chưa cập nhật hơn "+mins+" phút":"Không tải được số liệu mới"}`:`<span class="dot"></span> ${esc(cur.may)} đang chạy`;
+  if(ls&&ls.dataset.h!==lh){ls.innerHTML=lh;ls.dataset.h=lh}
 }
 // đặt nhãn cột cho bảng .rsp (điện thoại ẩn tiêu đề cột)
 function labelTables(){
@@ -474,6 +476,7 @@ addEventListener("resize",()=>{clearTimeout(RZ);RZ=setTimeout(()=>{if(!D||WAS_NA
   if(narrow()===WAS_NARROW&&!(LAST_W&&Math.abs(w-LAST_W)/LAST_W>0.15))return;PENDING=true;applyPending()},250)});
 function showErr(e){console.error(e);$("#view").innerHTML=`<div class="card empty">Không hiển thị được trang này (số liệu thiếu hoặc sai định dạng). Thử lại sau ít phút hoặc báo người quản lý phần mềm.<div class="muted" style="font-size:12px;margin-top:6px">${esc(e&&e.message)}</div></div>`}
 function safeRoute(){
+  if(NEXT&&!document.querySelector(".bx-in")){D=NEXT;NEXT=null;PENDING=false}   // chuyển trang: dùng luôn số mới đang giữ
   WAS_NARROW=narrow();LAST_W=chartW();
   try{route();labelTables()}
   catch(e){showErr(e)}
@@ -800,7 +803,7 @@ async function refresh(){
   if(!D||LOADING)return;LOADING=true;
   try{const d=await load();if(d){if(!NEXT)NEXT_AT=Date.now();NEXT=d}
     applyPending()}
-  catch(e){LOAD_ERR=e&&e.name==="OperationError"?"Không mở được số liệu mới bằng mã PIN này (mã PIN đã đổi hoặc tệp lỗi).":e&&/^Chưa có số liệu/.test(e.message||"")?e.message+".":"Không tải được số liệu mới (mất mạng?)."}
+  catch(e){LOAD_ERR=e&&e.name==="OperationError"?"Không mở được số liệu mới bằng mã PIN này (mã PIN đã đổi hoặc tệp lỗi).":e&&/^Chưa có số liệu/.test(e.message||"")?e.message+".":"Không tải được số liệu mới (mất mạng?).";applyPending()}   // số mới đã giữ sẵn thì vẫn áp luật 10 phút khi mất mạng
   finally{LOADING=false;updStale()}
 }
 setInterval(()=>{if(!document.hidden)refresh()},120000);

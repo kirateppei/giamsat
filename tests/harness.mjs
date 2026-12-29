@@ -21,7 +21,7 @@ export async function run(D, { pin = "test-pin", iter = 1000, encPin, width = 12
       w.TextEncoder = TextEncoder; w.TextDecoder = TextDecoder;
       w.innerWidth = width; w.__iv = []; const SI = w.setInterval.bind(w); w.setInterval = (f, ms) => { w.__iv.push([f, ms]); return SI(f, ms); };
       if (opts.preStore) w.localStorage.setItem("hmt_pin:/hmt/", opts.preStore);
-      w.__fetchCount = 0;
+      w.__fetchCount = 0; if (opts.failFirst) w.__fetchFail = true; if (opts.vw) Object.defineProperty(w.HTMLElement.prototype, "clientWidth", { configurable: true, get() { return this.id === "view" ? (w.__vw ?? opts.vw) : 0; } });
       w.fetch = async () => { w.__fetchCount++; if (fetchFail || w.__fetchFail) throw new TypeError("Failed to fetch"); const e = w.__enc || enc; return { ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(e)) }; };
       w.addEventListener("error", e => errors.push("window.error: " + e.message));
       w.addEventListener("unhandledrejection", e => errors.push("unhandledrejection: " + (e.reason && e.reason.message)));
