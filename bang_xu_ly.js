@@ -206,7 +206,7 @@ function priorityPng(){
   g.fillStyle = "#f3f5fa"; g.fillRect(0,0,W,H); g.fillStyle = "#1c3248"; g.fillRect(0,0,W,220);
   g.fillStyle = "#fff"; g.font = "bold 56px "+F; g.fillText("10 VIỆC ƯU TIÊN CẢI THIỆN VẬN HÀNH", P, 90);
   g.font = "32px "+F; g.fillStyle = "#dfe7f2"; g.fillText(`HIỆP MINH THỊNH · gộp mọi hãng | Đề xuất lúc ${bxTime(B.luc)}`, P, 145);
-  g.font = "24px "+F; g.fillText(`xuất lúc ${new Date().toLocaleString("vi-VN")}`, P, 190);
+  g.font = "24px "+F; g.fillText(`xuất lúc ${new Date().toLocaleString("vi-VN",{timeZone:"Asia/Ho_Chi_Minh"})}`, P, 190);
   g.fillStyle = "#1c2733"; g.font = "bold 32px "+F; g.fillText("Ưu tiên lỗi có bằng chứng trước, sau đó xác minh sản lượng riêng thấp.", P, 275);
   g.font = "24px "+F; g.fillStyle = "#5b6878"; g.fillText("Đây là danh sách giao việc, không phải xếp hạng hiệu suất. Hạn dưới đây là đề xuất.", P, 312);
   let y = 330; g.fillStyle = "#1c3248"; g.fillRect(P, y, W-2*P, 64); g.fillStyle = "#fff"; g.font = "bold 27px "+F;
